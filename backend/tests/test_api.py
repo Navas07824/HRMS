@@ -637,6 +637,68 @@ class HRMSApiTests(TestCase):
         res = self.client.post('/api/employees/', payload, format='json')
         self.assertEqual(res.status_code, 403)
 
+    def test_hr_approve_reject_and_edit_payslip(self):
+        """HR can approve, reject, and edit payslip deductions; employees get 403."""
+        emp_user = User.objects.create_user(
+            id='USR-PAY-EMP',
+            email='payemp@hrms.com',
+            password='emppassword123',
+            role='employee',
+            is_hr_admin=False
+        )
+        pay_emp = Employee.objects.create(
+            id='EMP-PAY-001',
+            user=emp_user,
+            name='Pay Employee',
+            email='payemp@hrms.com',
+            job_title='Engineer',
+            department='Engineering',
+            role='employee',
+            salary=1200000
+        )
+        py = PayrollEntry.objects.create(
+            id='PS-TEST-APPROVAL',
+            employee=pay_emp,
+            month='November',
+            year=2026,
+            base_salary=100000,
+            gross_pay=100000,
+            deductions={'attendanceDeduction': 5000, 'lossOfPay': 5000},
+            total_deductions=5000,
+            net_pay=95000,
+            status='Pending Approval'
+        )
+
+        # HR rejects payslip
+        res = self.client.patch(f'/api/payroll/{py.id}/', {
+            'status': 'Rejected',
+            'reviewed_by': 'test@hrms.com'
+        }, format='json')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data['status'], 'Rejected')
+
+        # HR edits deductions and approves
+        res = self.client.patch(f'/api/payroll/{py.id}/', {
+            'deductions': {'attendanceDeduction': 2000, 'lossOfPay': 2000},
+            'total_deductions': 2000,
+            'net_pay': 98000,
+            'status': 'Approved',
+            'reviewed_by': 'test@hrms.com'
+        }, format='json')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data['status'], 'Approved')
+        self.assertEqual(float(res.data['total_deductions']), 2000.0)
+        self.assertEqual(float(res.data['net_pay']), 98000.0)
+
+        # Normal employee cannot update payslip
+        login_res = self.client.post('/api/auth/login/', {
+            'email': 'payemp@hrms.com',
+            'password': 'emppassword123'
+        }, format='json')
+        self.client.credentials(HTTP_AUTHORIZATION='Bearer ' + login_res.data['access'])
+        res_forbidden = self.client.patch(f'/api/payroll/{py.id}/', {'status': 'Approved'}, format='json')
+        self.assertEqual(res_forbidden.status_code, 403)
+
 
 
 
